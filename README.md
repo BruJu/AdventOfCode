@@ -44,7 +44,9 @@ Possible values for the result :
 
 ## License
 
-WTFPL ¯\\\_( ツ )\_/¯
+
+- The code developed to solve the puzzles is licensed under the MIT NON AI License
+
+Text and Data Mining (TDM) Opt-Out: Pursuant to Article 4 of Directive (EU) 2019/790, the owner expressly prohibits any reproduction, extraction, or use of this content for Text and Data Mining (TDM), including for the training, fine-tuning, or development of artificial intelligence models, without prior written permission.
 
 - The used md5 implementation is licensed under the zlib license. See https://create.stephan-brumme.com/hash-library/
-
