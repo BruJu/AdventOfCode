@@ -1,9 +1,5 @@
 #include "../../common/advent_of_code.hpp"
 #include <vector>
-#include <span>
-#include <utility>
-#include <regex>
-#include <ranges>
 #include <algorithm>
 #include <map>
 
