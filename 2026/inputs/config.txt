@@ -17,3 +17,7 @@
 4 04_real.txt ? ?
 5 05_example.txt 4268 _
 5 05_real.txt ? ?
+6 06_example.txt ? 1`?
+6 06_real.txt ? 2`?
+7 07_example.txt 10185,13797 _
+7 07_real.txt ? ?
