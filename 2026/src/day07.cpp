@@ -6,17 +6,19 @@
 #include <ranges>
 #include <algorithm>
 #include "../../util/instruction_reader.hpp"
+#include <iostream>
+#include <compare>
+
 
 // https://adventofcode.com/2026/day/7
 
-
-
-// Part A
 namespace {
 
 struct ExactLocation {
   int x;
   int y;
+
+  constexpr auto operator<=>(const ExactLocation &) const = default;
 };
 
 struct RelativeLocation {
@@ -24,14 +26,14 @@ struct RelativeLocation {
   int dx;
   int dy;
 
-  [[nodiscard]] bool operator==(const RelativeLocation & o) const {
-    return std::tuple(from, dx, dy) == std::tuple(o.from, o.dx, o.dy);
-  }
+  constexpr auto operator<=>(const RelativeLocation &) const = default;
 };
 
 struct Between {
   std::string a;
   std::string b;
+
+  constexpr auto operator<=>(const Between &) const = default;
 };
 
 struct Point {
@@ -39,200 +41,321 @@ struct Point {
   std::variant<ExactLocation, RelativeLocation, Between> where;
 };
 
-Point * find_by_name(std::span<Point> points, std::string_view name) {
-  for (Point & point : points) {
-    if (point.name == name) return &point;
-  }
+struct OnEdge {
+  std::string edge;
+  std::string middle;
 
-  return nullptr;
-}
-
-
-std::optional<ExactLocation> find(std::span<Point> points, std::string_view what) {
-  Point * ptr_point = find_by_name(points, what);
-
-  if (!ptr_point) return std::nullopt;
-
-  if (ExactLocation * loc = std::get_if<ExactLocation>(&ptr_point->where)) {
-    return *loc;
-  } else if (RelativeLocation * relative = std::get_if<RelativeLocation>(&ptr_point->where)) {
-    const auto opt_other = find(points, relative->from);
-    if (!opt_other) return std::nullopt;
-
-    ExactLocation exact_loc { opt_other->x + relative->dx, opt_other->y + relative->dy };
-    ptr_point->where = exact_loc;
-    return exact_loc;
-  } else if (Between * between = std::get_if<Between>(&ptr_point->where)) {
-    const auto opt_a = find(points, between->a);
-    const auto opt_b = find(points, between->b);
-    if (!opt_a || !opt_b) return std::nullopt;
-    ExactLocation exact_loc { (opt_a->x + opt_b->x) / 2, (opt_a->y + opt_b->y) / 2 };
-    ptr_point->where = exact_loc;
-    return exact_loc;
-  } else {
-    return std::nullopt;
-  }
-}
-
-}
-
-
-// Part B
-namespace {
-
-struct OnSegment {
-  std::string a;
-  std::string b;
-  int position; // 0 = left, 1 = middle, 2 = right
-
-  [[nodiscard]] bool operator==(const OnSegment & aaaah) const {
-    if (position == 1 && a == aaaah.b && b == aaaah.a) {
-      return true;
-    }
-
-    return std::tuple(a, b, position) == std::tuple(aaaah.a, aaaah.b, aaaah.position);
-  }
-};
-
-struct PointInfo {
-  std::optional<ExactLocation> position;
-  std::vector<RelativeLocation> relatives;
-  std::vector<OnSegment> segments;
+  constexpr auto operator<=>(const OnEdge &) const = default;
 };
 
 
-std::map<std::string, PointInfo> initialize_points_info(std::span<const Point> points) {
-  std::map<std::string, PointInfo> infos;
+template<typename Key>
+struct DuplicateFinder {
+  std::map<Key, std::string> map;
 
-  for (const Point & point : points) {
-
-    if (const ExactLocation * loc = std::get_if<ExactLocation>(&point.where)) {
-      infos[point.name].position = *loc;
-    } else if (const RelativeLocation * relative = std::get_if<RelativeLocation>(&point.where)) {
-      infos[point.name].relatives.emplace_back(*relative);
-
-      RelativeLocation invert;
-      invert.from = point.name;
-      invert.dx = -relative->dx;
-      invert.dy = -relative->dy;
-      infos[relative->from].relatives.emplace_back(invert);
-    } else if (const Between * between = std::get_if<Between>(&point.where)) {
-      infos[point.name].segments.emplace_back(OnSegment{ between->a, between->b, 1 });
-      infos[between->a].segments.emplace_back(OnSegment{ point.name, between->b, 0 });
-      infos[between->b].segments.emplace_back(OnSegment{ between->a, point.name, 2 });
+  std::optional<std::string> add(std::string name, Key key) {
+    auto it = map.find(key);
+    if (it == map.end() || it->second == name) {
+      map[key] = name;
+      return std::nullopt;
+    } else {
+      return it->second;
     }
   }
+};
 
-  struct SharedSegment {
-    std::string name;
-    OnSegment segment;
+struct TheMap {
+  struct PointInfo {
+    std::optional<ExactLocation> position;
+    std::vector<RelativeLocation> relatives;
+    std::vector<Between> between;
+    std::vector<OnEdge> edges;
   };
 
-  std::vector<SharedSegment> shared_segments;
-
-  for (const auto & [name, info] : infos) {
-    for (const auto & segment : info.segments) {
-      shared_segments.emplace_back(SharedSegment{ name, segment });
-    }
-  }
+  std::map<std::string, PointInfo, std::less<>> infos;
+  std::map<std::string, std::string, std::less<>> synonyms;
   
-  for (auto & [name, info] : infos) {
-    for (const auto & segment : info.segments) {
-      
-      for (const auto & shared_segment : shared_segments) {
-        if (segment == shared_segment.segment && name != shared_segment.name) {
-          info.relatives.emplace_back(RelativeLocation{ shared_segment.name, 0, 0 });
-        }
+  unsigned int total_grow_calls = 0;
+
+
+  explicit TheMap(std::span<const Point> points) {
+    for (const Point & point : points) {
+      if (const ExactLocation * loc = std::get_if<ExactLocation>(&point.where)) {
+        infos[point.name].position = *loc;
+      } else if (const RelativeLocation * relative = std::get_if<RelativeLocation>(&point.where)) {
+        infos[point.name].relatives.emplace_back(*relative);
+
+        RelativeLocation invert;
+        invert.from = point.name;
+        invert.dx = -relative->dx;
+        invert.dy = -relative->dy;
+        infos[relative->from].relatives.emplace_back(invert);
+      } else if (const Between * between = std::get_if<Between>(&point.where)) {
+        infos[point.name].between.emplace_back(*between);
+        infos[between->a].edges.emplace_back(OnEdge{ between->b, point.name });
+        infos[between->b].edges.emplace_back(OnEdge{ between->a, point.name });
+      }
+    }
+
+    add_new_synonyms();
+  }
+
+
+  std::string find_location_of(std::string_view point) {
+    while (true) {
+      // Inside the loop bevause grow may rename point
+      const auto true_name_it = synonyms.find(point);
+      const std::string true_name = true_name_it == synonyms.end() ? std::string(point) : true_name_it->second;
+
+      auto point_info_it = infos.find(true_name);
+      if (point_info_it == infos.end()) return std::string(point) + " does not exist";
+
+      if (point_info_it->second.position) {
+        return std::format("{},{}", point_info_it->second.position->x, point_info_it->second.position->y);
+      }
+
+      if (!grow()) {
+        return std::format("Can no longer grow after {}, this is a Z3 day", total_grow_calls);
       }
     }
   }
 
-  while (true) {
-    bool stable = true;
+private:
+
+  /// Deduce the exact location of points from others.
+  /// This function may add new synonyms, which would invalidate existing iterators and stuff
+  bool grow() {
+    bool changed = false;
 
     for (auto & [name, info] : infos) {
-      for (auto & [other, info_other] : infos) {
-        if (name == other) break;
+      if (info.position) continue;
 
-        const auto it_same = std::find_if(
-          info_other.relatives.begin(), 
-          info_other.relatives.end(), 
-          [&](const RelativeLocation & rel) {
-            return rel.from == name;
+      // Point is relative to a known point
+      for (const auto & relative : info.relatives) {
+        const auto loc_of_relative = infos[relative.from].position;
+        if (loc_of_relative) {
+          info.position = loc_of_relative;
+          info.position->x += relative.dx;
+          info.position->y += relative.dy;
+          changed = true;
+          break;
+        }
+      }
+      if (info.position) continue;
+
+      // Point is between two known point
+      for (const auto & segment : info.between) {
+        const auto loc_of_a = infos[segment.a].position;
+        const auto loc_of_b = infos[segment.b].position;
+        if (!loc_of_a || !loc_of_b) continue;
+
+        info.position = ExactLocation{ (loc_of_a->x + loc_of_b->x) / 2, (loc_of_a->y + loc_of_b->y) / 2 };
+        changed = true;
+        break;
+      }
+      if (info.position) continue;
+
+
+      // Point is on the edge of a segment in which the two other points are known
+      for (const auto & edge : info.edges) {
+        const auto loc_of_a = infos[edge.edge].position;
+        const auto loc_of_b = infos[edge.middle].position;
+        if (!loc_of_a || !loc_of_b) continue;
+
+        int dx = loc_of_b->x - loc_of_a->x;
+        int dy = loc_of_b->y - loc_of_a->y;
+
+        info.position = ExactLocation{ loc_of_b->x + dx, loc_of_b->y + dy };
+        changed = true;
+        break;
+      }
+      if (info.position) continue;
+    }
+
+    // If two points are at the same place, they are the same points
+    DuplicateFinder<ExactLocation> known_coordinates;
+    for (const auto & [name, info] : infos) {
+      if (!info.position) continue;
+      const auto dupe = known_coordinates.add(name, *info.position);
+      if (dupe) {
+        add_synonym(name, *dupe);
+        add_new_synonyms();
+        ++total_grow_calls;
+        return true;
+      }
+    }
+
+    // End of grow
+    if (changed) {
+      ++total_grow_calls;
+    }
+
+    return changed;
+  }
+
+  /// Add the fact that a and b are the same point. Merges the def of b into a, and add b as a synonym of a
+  void add_synonym(std::string a, std::string b) {
+    if (a == b) throw std::runtime_error("add_synonym(): a == b");
+    if (infos.find(a) == infos.end()) throw std::runtime_error("add_synonym(): a unknown");
+    if (infos.find(b) == infos.end()) throw std::runtime_error("add_synonym(): b unknown");
+
+    // New synonym
+    for (auto & [existing, renaming] : synonyms) {
+      if (renaming == b) {
+        renaming = a;
+      }
+    }
+    synonyms.emplace(b, a);
+
+    // Merge b and a definitions
+    auto & a_def = infos.find(a)->second;
+    auto b_def_it = infos.find(b);
+    const auto & b_def = infos.find(b)->second;
+
+    if (b_def.position) {
+      a_def.position = b_def.position;
+    }
+
+    for (const auto & relative : b_def.relatives) {
+      a_def.relatives.emplace_back(relative);
+    }
+
+    for (const auto & segments : b_def.between) {
+      a_def.between.emplace_back(segments);
+    }
+
+    for (const auto & segments : b_def.edges) {
+      a_def.edges.emplace_back(segments);
+    }
+
+    infos.erase(b_def_it);
+
+    // Remove all ocurrences of b
+
+    const auto replace_occ = [&](std::string & str) { if (str == b) str = a; };
+
+    for (auto & [_, info] : infos) {
+      for (auto & rel : info.relatives) {
+        replace_occ(rel.from);
+      }
+
+      for (auto & edge : info.edges) {
+        replace_occ(edge.edge);
+        replace_occ(edge.middle);
+      }
+
+      for (auto & between : info.between) {
+        replace_occ(between.a);
+        replace_occ(between.b);
+      }
+    }
+  }
+
+
+  /// Try deducing new synonyms from existing info. This function is recursive and invalidate existing iterators
+  /// if new synonyms are found.
+  void add_new_synonyms() {
+    const auto restart = [&](std::string name, std::optional<std::string> dupe) {
+      add_synonym(name, *dupe);
+      add_new_synonyms();
+    };
+
+    for (auto & [name, info] : infos) {
+      // Remove relative to itself
+      // If a point is relative to a point at the same position, add synonym
+      {
+        auto it = info.relatives.begin();
+        while (it != info.relatives.end()) {
+          if (it->from == name) {
+            it = info.relatives.erase(it);
+          } else if (it->dx == 0 && it->dy == 0) {
+            add_synonym(name, it->from);
+            return add_new_synonyms();
+          } else {
+            ++it;
           }
-        );
-        if (it_same != info_other.relatives.end()) break;
+        }
+      }
 
+      // Clean between and edges
 
-        for (const auto & relative : info.relatives) {
-          const auto same_rel = std::ranges::find(info_other.relatives, relative);
-          if (same_rel != info_other.relatives.end()) {
-            info.relatives.emplace_back(RelativeLocation{ other, 0, 0 });
-            info_other.relatives.emplace_back(RelativeLocation{ name, 0, 0 });
-
-            stable = false;
-            break;
+      {
+        auto it = info.between.begin();
+        while (it != info.between.end()) {
+          if (it->a == name) {
+            if (it->b == name) {
+              it = info.between.erase(it);
+            } else {
+              return restart(it->b, name);
+            }
+          } else {
+            if (it->b == name) {
+              return restart(it->a, name);
+            } else {
+              ++it;
+            }
+          }
+        }
+      }
+      {
+        auto it = info.edges.begin();
+        while (it != info.edges.end()) {
+          if (it->edge == name) {
+            if (it->middle == name) {
+              it = info.edges.erase(it);
+            } else {
+              return restart(it->middle, name);
+            }
+          } else {
+            if (it->middle == name) {
+              return restart(it->edge, name);
+            } else {
+              ++it;
+            }
           }
         }
       }
     }
 
+    // Find points that share the same relative
 
+    {
+      DuplicateFinder<RelativeLocation> all_relatives;
 
-    if (stable) break;
-  }
-
-
-  return infos;
-}
-
-bool grow(std::map<std::string, PointInfo> & map) {
-  bool changed = false;
-
-  for (auto & [name, info] : map) {
-    if (info.position) continue;
-
-    for (const auto & relative : info.relatives) {
-      const auto loc_of_relative = map[relative.from].position;
-      if (loc_of_relative) {
-        info.position = loc_of_relative;
-        info.position->x += relative.dx;
-        info.position->y += relative.dy;
-        changed = true;
-        break; // ideally, it should not enter in the next loop
+      for (auto & [name, info] : infos) {
+        for (const auto & rel : info.relatives) {
+          if (const auto dupe = all_relatives.add(name, rel)) {
+            return restart(name, dupe);
+          }
+        }
       }
     }
 
-    for (const auto & segment : info.segments) {
-      const auto loc_of_a = map[segment.a].position;
-      const auto loc_of_b = map[segment.b].position;
-      if (!loc_of_a || !loc_of_b) continue;
+    // Same Edge
+    {
+      DuplicateFinder<OnEdge> all_edges;
+      DuplicateFinder<std::pair<std::string, std::string>> all_between;
 
-      int dx = loc_of_b->x - loc_of_a->x;
-      int dy = loc_of_b->y - loc_of_a->y;
-
-      if (segment.position == 0) {
-        info.position = ExactLocation{ loc_of_a->x - dx, loc_of_a->y - dy };
-      } else if (segment.position == 2) {
-        info.position = ExactLocation{ loc_of_b->x + dx, loc_of_b->y + dy };
-      } else {
-        info.position = ExactLocation{ (loc_of_a->x + loc_of_b->x) / 2, (loc_of_a->y + loc_of_b->y) / 2 };
+      for (auto & [name, info] : infos) {
+        for (auto & edge : info.edges) {
+          if (const auto dupe = all_edges.add(name, edge)) {
+            return restart(name, dupe);
+          }
+        }
+        for (auto & between : info.between) {
+          auto key = between.a < between.b ? std::pair(between.a, between.b) : std::pair(between.b, between.a);
+          if (const auto dupe = all_between.add(name, key)) {
+            return restart(name, dupe);
+          }
+        }
       }
-
-      changed = true;
-      break;
     }
-
-
   }
+};
 
-  return changed;
+
+
 }
-
-}
-
-
-
 
 
 Output day_2026_07(const std::vector<std::string> & lines, const DayExtraInfo & dei) {
@@ -265,42 +388,10 @@ Output day_2026_07(const std::vector<std::string> & lines, const DayExtraInfo & 
 
   std::vector<Point> points = *opt_points;
 
-  const auto shovel_position = find(points, "SHOVEL");
-  std::string shovel_postiion_str = std::format("{},{}", shovel_position ? shovel_position->x : -1, shovel_position ? shovel_position->y : -1);
+  TheMap map{ points };
   
-
-  // Part B
-  auto map = initialize_points_info(*opt_points);
-
-  int nb_of_grow = 0;
-
-  std::string x_position_str;
-  while (true) {
-    auto it = map.find("X");
-    if (it == map.end()) {
-      x_position_str = "No X";
-      break;
-    }
-
-    if (it->second.position) {
-      const auto x_position = it->second.position;
-      x_position_str = std::format("{},{}", x_position->x, x_position->y);
-      break;
-    }
-
-    if (!grow(map)) {
-      x_position_str = std::format("stopped at {} growths", nb_of_grow);
-      break;
-    }
-    nb_of_grow++;
-  }
-
-  
-  return Output(shovel_postiion_str, x_position_str);
+  return Output(
+    map.find_location_of("SHOVEL"),
+    map.find_location_of("X")
+  );
 }
-
-
-
-// A between B C
-// D between A and C
-// 
