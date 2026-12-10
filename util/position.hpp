@@ -156,6 +156,14 @@ namespace bj {
             return false;
         }
 
+        [[nodiscard]] bool is_out_of_bound(const auto & grid) const {
+            if (x < 0) return true;
+            if (y < 0) return true;
+            if (static_cast<size_t>(y) >= grid.size()) return true;
+            if (static_cast<size_t>(x) >= grid[y].size()) return true;
+            return false;
+        }
+
         static Position from(size_t x, size_t y) {
             return bj::Position {
                 static_cast<int>(x),
