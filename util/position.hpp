@@ -24,6 +24,15 @@ namespace bj {
             || (lhs == Direction::Right && rhs == Direction::Left );
     }
 
+    [[nodiscard]] inline bj::Direction opposite(bj::Direction dir) {
+        switch (dir) {
+            case bj::Direction::Left : return bj::Direction::Right;
+            case bj::Direction::Right: return bj::Direction::Left;
+            case bj::Direction::Top  : return bj::Direction::Down;
+            case bj::Direction::Down : return bj::Direction::Top;
+        }
+    }
+
     // Sortable position
     struct Position {
         int x = 0;
