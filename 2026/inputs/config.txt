@@ -27,3 +27,5 @@
 9 09_example_2.txt 1853455 2663193
 9 09_example_3.txt _ 662985
 9 09_real.txt ? ?
+10 10_example.txt 48384 11424
+10 10_real.txt ? ?
