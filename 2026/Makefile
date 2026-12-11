@@ -1,6 +1,6 @@
 CXX = g++
-CXXFLAGS = -std=c++23 -Wall -Wextra -Wpedantic -O0 -flto -fno-lto -fsanitize=address,undefined
-#CXXFLAGS = -std=c++23 -Wall -Wextra -Wpedantic -O3 -flto -fno-lto
+#CXXFLAGS = -std=c++23 -Wall -Wextra -Wpedantic -O0 -flto -fno-lto -fsanitize=address,undefined
+CXXFLAGS = -std=c++23 -Wall -Wextra -Wpedantic -O3 -flto -fno-lto
 SRCDIR = .
 COMMONDIR = ../common
 UTILDIR = ../util

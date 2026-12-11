@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include "../../util/position.hpp"
+#include "../../util/interval.hpp"
 
 // https://adventofcode.com/2025/day/5
 
@@ -15,25 +16,8 @@
 
 namespace {
 
-struct Range {
-  std::int64_t min;
-  std::int64_t max;
+using Range = bj::Interval<std::int64_t>;
 
-  [[nodiscard]] bool contains(std::int64_t value) const noexcept {
-    return min <= value && value <= max;
-  }
-
-  bool try_fuse(const Range & other) {
-    if (other.max + 1 < min || other.min > max + 1) {
-      return false;
-    }
-
-    min = std::min(min, other.min);
-    max = std::max(max, other.max);
-    return true;
-  }
-
-};
 
 std::pair<
   std::vector<Range>,
@@ -64,7 +48,6 @@ std::int64_t count_fresh_ingredients(
 ) {
   int values_in_range = 0;
   for (const std::int64_t value : ingredients_id) {
-
     const bool found_in_range = std::ranges::any_of(fresh_ranges,
       [value](const Range & range) {
         return range.contains(value);
@@ -81,30 +64,11 @@ std::int64_t count_fresh_ingredients(
 std::int64_t count_total_fresh(
   std::vector<Range> fresh_ranges
 ) {
-  while (true) {
-    size_t size_before = fresh_ranges.size();
-
-    for (auto it = fresh_ranges.begin(); it != fresh_ranges.end(); ++it) {
-      auto it2 = it + 1;
-      while (it2 != fresh_ranges.end()) {
-        if (it->try_fuse(*it2)) {
-          it2 = fresh_ranges.erase(it2);
-        } else {
-          ++it2;
-        }
-      }
-    }
-
-    size_t size_after = fresh_ranges.size();
-
-    if (size_before == size_after) {
-      break;
-    }
-  }
+  Range::simplify(fresh_ranges);
 
   std::int64_t total_fresh = 0;
   for (const Range & range : fresh_ranges) {
-    total_fresh += (range.max - range.min + 1);
+    total_fresh += range.length();
   }
   return total_fresh;
 }
