@@ -31,6 +31,7 @@ namespace bj {
             case bj::Direction::Top  : return bj::Direction::Down;
             case bj::Direction::Down : return bj::Direction::Top;
         }
+        throw std::runtime_error("Asked for the opposite of an invalid dir");
     }
 
     // Sortable position

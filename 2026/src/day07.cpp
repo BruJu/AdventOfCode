@@ -358,7 +358,7 @@ private:
 }
 
 
-Output day_2026_07(const std::vector<std::string> & lines, const DayExtraInfo & dei) {
+Output day_2026_07(const std::vector<std::string> & lines, const DayExtraInfo &) {
   bj::InstructionReader<Point> converter;
 
   converter.add_handler(

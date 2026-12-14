@@ -188,7 +188,7 @@ std::string do_part_b(
   };
 
 
-  CoordToId map{ connections };
+  CoordToId map{ connections, {} };
 
   // This may not work for a map of size < 3 * 3
 

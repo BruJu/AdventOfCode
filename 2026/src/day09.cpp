@@ -315,7 +315,7 @@ struct Circuit {
     }
 
     if (is_bad) {
-      return CircuitStatus{ true, false };
+      return CircuitStatus::make_bad();
     }
 
     const auto sit = evaluate_situation();
@@ -359,7 +359,7 @@ struct Circuit {
 
     // should not fall here
 
-    return CircuitStatus{ false, true };
+    return CircuitStatus::make_solved();
   }
 
   [[nodiscard]] bool is_in_circuit(const bj::Position start_pos, std::set<bj::Position> * s) const {
